@@ -63,12 +63,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     <td>{u.wins}–{u.losses}</td>
                     <td>{date(u.createdAt)}</td>
                     <td>
-                      {u.isAdmin && <span className="pill admin-pill">Admin</span>}
+                      {u.isAdmin && <span className="pill admin-pill">{u.owner ? "Owner" : "Admin"}</span>}
                       {u.banned && <span className="pill ban-pill">Banned</span>}
                       {!u.isAdmin && !u.banned && <span className="muted">Active</span>}
                     </td>
                     <td>
-                      {u.id === me.id ? <span className="muted small">You</span> : <AdminActions user={u} />}
+                      {u.id === me.id ? <span className="muted small">You</span> : u.owner ? <span className="muted small">Owner</span> : <AdminActions user={u} />}
                     </td>
                   </tr>
                 ))}

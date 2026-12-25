@@ -15,7 +15,11 @@ A falling-block puzzle game site built with Next.js, TypeScript and Node.js.
 
 ## Make yourself an admin
 
-Sign up on the site, then run (with the same `DATA_DIR` the server uses):
+Easiest: sign up on the site, then set the server variable `ADMIN_USERNAMES` to your username
+(comma-separate several) and restart. Those accounts are always admins (shown as **Owner**) and
+can't be banned, deleted or demoted from the admin page.
+
+Or give admin rights in the database (with the same `DATA_DIR` the server uses):
 
 ```bash
 npm run make-admin -- <username>
@@ -52,6 +56,7 @@ Environment variables:
 | `HOST` | `0.0.0.0` | Interface to bind |
 | `TURSO_DATABASE_URL` | (none) | Turso database URL. When set, accounts are stored there |
 | `TURSO_AUTH_TOKEN` | (none) | Turso database token |
+| `ADMIN_USERNAMES` | (none) | Comma-separated usernames that are always admins |
 | `DATA_DIR` | `./data` | Folder for the local database file when Turso is not set |
 
 Hosting needs a Node.js server that supports WebSockets. Static hosts such as GitHub Pages cannot run it.
@@ -65,9 +70,8 @@ Hosting needs a Node.js server that supports WebSockets. Static hosts such as Gi
 3. **Domain:** in Render open the service's **Settings > Custom Domains** and copy the DNS record shown for
    `softechcollaboration.dpdns.org`. In the DigitalPlat DNS panel, replace the four GitHub Pages A records
    (185.199.108–111.153) with it, then press **Verify** in Render.
-4. **Admin:** sign up on the live site, then in Turso open the database's SQL editor and run
-   `UPDATE users SET is_admin = 1 WHERE username = 'yourname';`
-   (or on your computer: set the two Turso variables and run `npm run make-admin -- yourname`).
+4. **Admin:** sign up on the live site, then in Render open the service's **Environment**, set
+   `ADMIN_USERNAMES` to your username and save (Render redeploys). Sign in again and click **Admin**.
 
 The free Render plan sleeps after 15 minutes without visitors; the next visit takes about a minute to wake it.
 

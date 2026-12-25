@@ -105,6 +105,15 @@ export interface UserRow {
   created_at: number;
 }
 
+/** Usernames listed in ADMIN_USERNAMES (comma-separated) are always admins. */
+export function isOwner(username: string): boolean {
+  const owners = (process.env.ADMIN_USERNAMES ?? "")
+    .split(",")
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  return owners.includes(username.toLowerCase());
+}
+
 export const toUser = (r: UserRow): User => ({
   id: r.id,
   username: r.username,
@@ -112,7 +121,7 @@ export const toUser = (r: UserRow): User => ({
   country: r.country,
   wins: r.wins,
   losses: r.losses,
-  isAdmin: r.is_admin === 1,
+  isAdmin: r.is_admin === 1 || isOwner(r.username),
 });
 
 export interface NewUser {

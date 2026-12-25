@@ -1,5 +1,5 @@
 import { all, one, run } from "./db.ts";
-import { ageFrom, type UserRow } from "./auth.ts";
+import { ageFrom, isOwner, type UserRow } from "./auth.ts";
 
 export interface LiveStats { connected: number; playing: number; waiting: number; queue: number }
 
@@ -12,6 +12,7 @@ export interface AdminUser {
   wins: number;
   losses: number;
   isAdmin: boolean;
+  owner: boolean;
   banned: boolean;
   createdAt: number;
 }
@@ -71,7 +72,8 @@ export async function listUsers(query = "", limit = 200): Promise<AdminUser[]> {
     age: r.birth_date ? ageFrom(r.birth_date) : null,
     wins: r.wins,
     losses: r.losses,
-    isAdmin: r.is_admin === 1,
+    isAdmin: r.is_admin === 1 || isOwner(r.username),
+    owner: isOwner(r.username),
     banned: r.banned === 1,
     createdAt: r.created_at,
   }));
@@ -88,8 +90,10 @@ export async function recentMatches(limit = 25): Promise<AdminMatch[]> {
 
 export type AdminAction = "ban" | "unban" | "make-admin" | "remove-admin" | "delete";
 
-export async function applyAdminAction(userId: number, action: AdminAction): Promise<boolean> {
-  if (!(await one("SELECT 1 FROM users WHERE id = ?", [userId]))) return false;
+export async function applyAdminAction(userId: number, action: AdminAction): Promise<boolean | "owner"> {
+  const target = await one<{ username: string }>("SELECT username FROM users WHERE id = ?", [userId]);
+  if (!target) return false;
+  if (isOwner(target.username) && action !== "make-admin") return "owner";
   switch (action) {
     case "ban":
       await run("UPDATE users SET banned = 1 WHERE id = ?", [userId]);

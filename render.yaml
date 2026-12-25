@@ -17,5 +17,7 @@ services:
         sync: false
       - key: TURSO_AUTH_TOKEN    # database token from Turso (Render asks for it on Apply)
         sync: false
+      - key: ADMIN_USERNAMES     # your username(s), comma-separated: these accounts are always admins
+        sync: false
     domains:
       - softechcollaboration.dpdns.org
