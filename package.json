@@ -1,22 +1,30 @@
 {
-  "name": "softech-site",
+  "name": "stackfall",
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node server.ts --dev",
     "build": "next build",
-    "start": "npx serve out",
-    "lint": "tsc --noEmit"
+    "start": "node server.ts",
+    "typecheck": "tsc --noEmit",
+    "make-admin": "node scripts/make-admin.ts"
   },
   "dependencies": {
     "next": "^16.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "typescript": "^7.1.2"
+    "@types/node": "^24.19.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5"
+  },
+  "type": "module",
+  "description": "Stackfall: a falling-block puzzle game site with accounts, bot, local and online play",
+  "engines": {
+    "node": ">=24"
   }
 }

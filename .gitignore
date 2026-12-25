@@ -4,5 +4,6 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 .env*.local
-npm-debug.log*
-.DS_Store
+.vercel
+# local database (accounts, sessions)
+data/

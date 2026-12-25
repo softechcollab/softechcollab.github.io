@@ -1,0 +1,22 @@
+# Render Blueprint: New > Blueprint > pick this repository > Apply.
+# Runs the Node server (Next.js + WebSocket) with a persistent disk for the SQLite database.
+services:
+  - type: web
+    name: stackfall
+    runtime: node
+    plan: starter            # a persistent disk needs a paid plan; free plans lose all accounts on restart
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true         # every push to main redeploys
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATA_DIR
+        value: /var/data
+    disk:
+      name: stackfall-data
+      mountPath: /var/data
+      sizeGB: 1
+    domains:
+      - softechcollaboration.dpdns.org
