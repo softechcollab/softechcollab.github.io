@@ -1,61 +1,82 @@
-// SQLite database (built into Node 24, no extra install).
+// Database: libSQL (SQLite-compatible).
+//  - On the server: a Turso database (free), set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.
+//  - On your computer: a local file, data/stackfall.db (or $DATA_DIR/stackfall.db).
 // Used by both the Next.js route handlers and the WebSocket server, so this file
 // must stay plain TypeScript that Node can run directly (no enums, `import type` for types).
-import { DatabaseSync } from "node:sqlite";
+import { createClient } from "@libsql/client";
+import type { Client, InArgs, Row } from "@libsql/client";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email         TEXT,
+    country       TEXT,
+    birth_date    TEXT,
+    password_hash TEXT NOT NULL,
+    wins          INTEGER NOT NULL DEFAULT 0,
+    losses        INTEGER NOT NULL DEFAULT 0,
+    is_admin      INTEGER NOT NULL DEFAULT 0,
+    banned        INTEGER NOT NULL DEFAULT 0,
+    created_at    INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE) WHERE email IS NOT NULL;
 
-const globalForDb = globalThis as unknown as { __stackfallDb?: DatabaseSync };
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 
-export function getDb(): DatabaseSync {
-  if (globalForDb.__stackfallDb) return globalForDb.__stackfallDb;
+  CREATE TABLE IF NOT EXISTS matches (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    winner_id INTEGER,
+    loser_id  INTEGER,
+    reason    TEXT NOT NULL,
+    ended_at  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS matches_ended ON matches(ended_at);
+`;
 
-  mkdirSync(DATA_DIR, { recursive: true });
-  const db = new DatabaseSync(path.join(DATA_DIR, "stackfall.db"));
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
-
-    CREATE TABLE IF NOT EXISTS users (
-      id            INTEGER PRIMARY KEY AUTOINCREMENT,
-      username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      password_hash TEXT NOT NULL,
-      wins          INTEGER NOT NULL DEFAULT 0,
-      losses        INTEGER NOT NULL DEFAULT 0,
-      created_at    INTEGER NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      expires_at INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
-  `);
-
-  // columns added after the first version: add them to older databases
-  const cols = new Set((db.prepare("PRAGMA table_info(users)").all() as { name: string }[]).map(c => c.name));
-  if (!cols.has("email")) db.exec("ALTER TABLE users ADD COLUMN email TEXT");
-  if (!cols.has("country")) db.exec("ALTER TABLE users ADD COLUMN country TEXT");
-  if (!cols.has("birth_date")) db.exec("ALTER TABLE users ADD COLUMN birth_date TEXT");
-  if (!cols.has("is_admin")) db.exec("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0");
-  if (!cols.has("banned")) db.exec("ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0");
-  db.exec(`
-    CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE) WHERE email IS NOT NULL;
-
-    CREATE TABLE IF NOT EXISTS matches (
-      id        INTEGER PRIMARY KEY AUTOINCREMENT,
-      winner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      loser_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      reason    TEXT NOT NULL,
-      ended_at  INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS matches_ended ON matches(ended_at);
-  `);
-
-  globalForDb.__stackfallDb = db;
-  return db;
+function makeClient(): Client {
+  const remote = process.env.TURSO_DATABASE_URL;
+  if (remote) return createClient({ url: remote, authToken: process.env.TURSO_AUTH_TOKEN });
+  const dir = process.env.DATA_DIR || path.join(process.cwd(), "data");
+  mkdirSync(dir, { recursive: true });
+  return createClient({ url: "file:" + path.join(dir, "stackfall.db").replace(/\\/g, "/") });
 }
+
+async function init(client: Client): Promise<Client> {
+  if (!process.env.TURSO_DATABASE_URL) await client.execute("PRAGMA journal_mode = WAL");
+  await client.executeMultiple(SCHEMA);
+  return client;
+}
+
+const g = globalThis as unknown as { __stackfallDb?: Promise<Client> };
+
+/** the ready-to-use database (created and set up on first use) */
+export function getDb(): Promise<Client> {
+  g.__stackfallDb ??= init(makeClient());
+  return g.__stackfallDb;
+}
+
+/* ---------- small helpers ---------- */
+
+export async function run(sql: string, args: InArgs = []) {
+  return (await getDb()).execute({ sql, args });
+}
+
+export async function one<T>(sql: string, args: InArgs = []): Promise<T | undefined> {
+  const r = await run(sql, args);
+  return r.rows[0] as unknown as T | undefined;
+}
+
+export async function all<T>(sql: string, args: InArgs = []): Promise<T[]> {
+  const r = await run(sql, args);
+  return r.rows as unknown as T[];
+}
+
+export type { Row };

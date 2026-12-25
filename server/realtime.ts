@@ -113,13 +113,9 @@ function finish(room: Room, loser: Client, reason: "topout" | "left"): void {
   const winner = other(room, loser);
   room.state = "over";
   if (!winner) return;
-  try {
-    recordResult(winner.user.id, loser.user.id, reason);
-    winner.user.wins++;
-    loser.user.losses++;
-  } catch (err) {
-    console.error("Could not save match result", err);
-  }
+  winner.user.wins++;
+  loser.user.losses++;
+  recordResult(winner.user.id, loser.user.id, reason).catch(err => console.error("Could not save match result", err));
   send(winner, { t: "end", result: "win", reason, you: pub(winner.user), opponent: pub(loser.user) });
   if (reason !== "left") {
     send(loser, { t: "end", result: "lose", reason, you: pub(loser.user), opponent: pub(winner.user) });
@@ -254,14 +250,14 @@ export function attachRealtime(server: Server): void {
     for (const c of clients) if (c.user.id === userId) c.ws.close(4001, "Account disabled");
   };
 
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+  server.on("upgrade", async (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const path = (req.url || "").split("?")[0];
     if (path !== "/ws") return; // everything else (e.g. Next.js hot reload) is handled by Next
 
     if (!sameOrigin(req)) return reject(socket, "403 Forbidden");
     let user: User | null = null;
     try {
-      user = getUserBySession(readCookie(req.headers.cookie, SESSION_COOKIE));
+      user = await getUserBySession(readCookie(req.headers.cookie, SESSION_COOKIE));
     } catch (err) {
       console.error("Session lookup failed", err);
     }

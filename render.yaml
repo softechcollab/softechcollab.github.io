@@ -1,10 +1,11 @@
-# Render Blueprint: New > Blueprint > pick this repository > Apply.
-# Runs the Node server (Next.js + WebSocket) with a persistent disk for the SQLite database.
+# Render Blueprint (free plan): New > Blueprint > pick this repository > Apply.
+# Runs the Node server (Next.js + WebSocket). Accounts are stored in a free Turso database,
+# because the free plan's own disk is wiped on every restart.
 services:
   - type: web
     name: stackfall
     runtime: node
-    plan: starter            # a persistent disk needs a paid plan; free plans lose all accounts on restart
+    plan: free               # sleeps after 15 minutes without visitors; wakes in about a minute
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /
@@ -12,11 +13,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
-      - key: DATA_DIR
-        value: /var/data
-    disk:
-      name: stackfall-data
-      mountPath: /var/data
-      sizeGB: 1
+      - key: TURSO_DATABASE_URL  # libsql://<db-name>-<org>.turso.io (Render asks for it on Apply)
+        sync: false
+      - key: TURSO_AUTH_TOKEN    # database token from Turso (Render asks for it on Apply)
+        sync: false
     domains:
       - softechcollaboration.dpdns.org

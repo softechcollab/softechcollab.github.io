@@ -60,7 +60,7 @@ const colorOf = (ch: string) => (ch in PIECES ? PIECES[ch as PieceType].color : 
 
 export default async function Home() {
   const user = await getCurrentUser();
-  const top = leaderboard(10);
+  const top = await leaderboard(10);
 
   return (
     <>

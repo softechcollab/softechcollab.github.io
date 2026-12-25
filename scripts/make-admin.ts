@@ -1,7 +1,7 @@
 // Give (or take away) admin rights from the command line:
 //   npm run make-admin -- <username>
 //   npm run make-admin -- <username> --remove
-import { getDb } from "../lib/server/db.ts";
+import { run } from "../lib/server/db.ts";
 
 const username = process.argv[2];
 const remove = process.argv.includes("--remove");
@@ -9,8 +9,8 @@ if (!username || username.startsWith("--")) {
   console.log("Usage: npm run make-admin -- <username> [--remove]");
   process.exit(1);
 }
-const info = getDb().prepare("UPDATE users SET is_admin = ? WHERE username = ?").run(remove ? 0 : 1, username);
-if (info.changes === 0) {
+const info = await run("UPDATE users SET is_admin = ? WHERE username = ?", [remove ? 0 : 1, username]);
+if (info.rowsAffected === 0) {
   console.log(`No user named "${username}". Sign up on the site first.`);
   process.exit(1);
 }

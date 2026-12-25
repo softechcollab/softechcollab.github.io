@@ -15,6 +15,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!Number.isInteger(userId) || !ACTIONS.includes(action)) return fail("Invalid request.");
   if (userId === admin.id && action !== "make-admin") return fail("You can't do that to your own account.");
 
-  if (!applyAdminAction(userId, action)) return fail("User not found.", 404);
+  if (!(await applyAdminAction(userId, action))) return fail("User not found.", 404);
   return Response.json({ ok: true });
 }

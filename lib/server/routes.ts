@@ -17,7 +17,7 @@ export function clientIp(req: Request): string {
 }
 
 export async function startSession(userId: number): Promise<void> {
-  const { token, expires } = createSession(userId);
+  const { token, expires } = await createSession(userId);
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,

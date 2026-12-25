@@ -50,19 +50,26 @@ Environment variables:
 |---|---|---|
 | `PORT` | `3000` | Port to listen on |
 | `HOST` | `0.0.0.0` | Interface to bind |
-| `DATA_DIR` | `./data` | Folder for the SQLite database (`stackfall.db`) |
+| `TURSO_DATABASE_URL` | (none) | Turso database URL. When set, accounts are stored there |
+| `TURSO_AUTH_TOKEN` | (none) | Turso database token |
+| `DATA_DIR` | `./data` | Folder for the local database file when Turso is not set |
 
-Hosting needs a Node.js server that supports WebSockets and keeps files between restarts (for the database). Static hosts such as GitHub Pages cannot run it.
+Hosting needs a Node.js server that supports WebSockets. Static hosts such as GitHub Pages cannot run it.
 
-### Deploy on Render
+### Deploy for free (Render + Turso)
 
-`render.yaml` sets everything up: Node 24, build and start commands, a 1 GB disk at `/var/data` for the database, and the custom domain.
+1. **Database:** sign in at https://turso.tech with GitHub, create a database (any name, e.g. `stackfall`),
+   then copy its **URL** (`libsql://…`) and create a **token** for it.
+2. **Server:** sign in at https://render.com with GitHub, choose **New > Blueprint**, pick this repository,
+   paste the two Turso values when asked, and press **Apply**. `render.yaml` sets up the rest (free plan, Node 24, custom domain).
+3. **Domain:** in Render open the service's **Settings > Custom Domains** and copy the DNS record shown for
+   `softechcollaboration.dpdns.org`. In the DigitalPlat DNS panel, replace the four GitHub Pages A records
+   (185.199.108–111.153) with it, then press **Verify** in Render.
+4. **Admin:** sign up on the live site, then in Turso open the database's SQL editor and run
+   `UPDATE users SET is_admin = 1 WHERE username = 'yourname';`
+   (or on your computer: set the two Turso variables and run `npm run make-admin -- yourname`).
 
-1. Sign in at https://render.com with GitHub.
-2. **New > Blueprint**, pick this repository, press **Apply**.
-3. When the deploy finishes, open the service's **Settings > Custom Domains** and copy the DNS record Render shows for `softechcollaboration.dpdns.org`.
-4. In the DigitalPlat DNS panel, replace the four GitHub Pages A records (185.199.108–111.153) with Render's record, then press **Verify** in Render.
-5. Make yourself admin: open the service's **Shell** in Render and run `npm run make-admin -- <username>`.
+The free Render plan sleeps after 15 minutes without visitors; the next visit takes about a minute to wake it.
 
 ## Project layout
 

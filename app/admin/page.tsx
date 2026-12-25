@@ -18,10 +18,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (!me.isAdmin) redirect("/");
 
   const { q = "" } = await searchParams;
-  const t = totals();
+  const [t, users, matches] = await Promise.all([totals(), listUsers(q), recentMatches()]);
   const live = liveStats();
-  const users = listUsers(q);
-  const matches = recentMatches();
 
   return (
     <>

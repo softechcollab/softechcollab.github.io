@@ -1,7 +1,7 @@
 // Accounts and sessions. Shared by Next.js route handlers and the WebSocket server.
 // Keep it runnable by plain Node (no enums or parameter properties; `import type` for types).
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
-import { getDb } from "./db.ts";
+import { all, one, run } from "./db.ts";
 import { isCountryCode } from "../countries.ts";
 
 export const SESSION_COOKIE = "sf_session";
@@ -124,16 +124,14 @@ export interface NewUser {
 }
 
 export async function createUser(u: NewUser): Promise<User | "username" | "email"> {
-  const db = getDb();
-  if (db.prepare("SELECT 1 FROM users WHERE username = ?").get(u.username)) return "username";
-  if (db.prepare("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE").get(u.email)) return "email";
+  if (await one("SELECT 1 FROM users WHERE username = ?", [u.username])) return "username";
+  if (await one("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE", [u.email])) return "email";
   const hash = await hashPassword(u.password);
   try {
-    const info = db
-      .prepare(
-        "INSERT INTO users (username, email, country, birth_date, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      )
-      .run(u.username, u.email, u.country, u.birthDate, hash, Date.now());
+    const info = await run(
+      "INSERT INTO users (username, email, country, birth_date, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [u.username, u.email, u.country, u.birthDate, hash, Date.now()],
+    );
     return {
       id: Number(info.lastInsertRowid), username: u.username, email: u.email, country: u.country,
       wins: 0, losses: 0, isAdmin: false,
@@ -145,9 +143,7 @@ export async function createUser(u: NewUser): Promise<User | "username" | "email
 
 /** login is a username or an email address */
 export async function checkCredentials(login: string, password: string): Promise<User | "banned" | null> {
-  const row = getDb()
-    .prepare("SELECT * FROM users WHERE username = ? OR email = ? COLLATE NOCASE")
-    .get(login, login) as UserRow | undefined;
+  const row = await one<UserRow>("SELECT * FROM users WHERE username = ? OR email = ? COLLATE NOCASE", [login, login]);
   const ok = await verifyPassword(password, row ? row.password_hash : DUMMY_HASH);
   if (!row || !ok) return null;
   return row.banned ? "banned" : toUser(row);
@@ -157,33 +153,31 @@ export async function checkCredentials(login: string, password: string): Promise
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export function createSession(userId: number): { token: string; expires: Date } {
+export async function createSession(userId: number): Promise<{ token: string; expires: Date }> {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_MS);
-  const db = getDb();
-  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
-  db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").run(
+  await run("DELETE FROM sessions WHERE expires_at < ?", [Date.now()]);
+  await run("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)", [
     hashToken(token),
     userId,
     expires.getTime(),
-  );
+  ]);
   return { token, expires };
 }
 
-export function getUserBySession(token: string | undefined | null): User | null {
+export async function getUserBySession(token: string | undefined | null): Promise<User | null> {
   if (!token) return null;
-  const row = getDb()
-    .prepare(
-      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0`,
-    )
-    .get(hashToken(token), Date.now()) as UserRow | undefined;
+  const row = await one<UserRow>(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0`,
+    [hashToken(token), Date.now()],
+  );
   return row ? toUser(row) : null;
 }
 
-export function deleteSession(token: string | undefined | null): void {
+export async function deleteSession(token: string | undefined | null): Promise<void> {
   if (!token) return;
-  getDb().prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
+  await run("DELETE FROM sessions WHERE token_hash = ?", [hashToken(token)]);
 }
 
 /** reads one cookie from a raw Cookie header (used by the WebSocket server) */
@@ -205,24 +199,22 @@ export function readCookie(header: string | undefined, name: string): string | n
 
 /* ---------- online results ---------- */
 
-export function recordResult(winnerId: number, loserId: number, reason: string): void {
-  const db = getDb();
-  db.prepare("UPDATE users SET wins = wins + 1 WHERE id = ?").run(winnerId);
-  db.prepare("UPDATE users SET losses = losses + 1 WHERE id = ?").run(loserId);
-  db.prepare("INSERT INTO matches (winner_id, loser_id, reason, ended_at) VALUES (?, ?, ?, ?)").run(
+export async function recordResult(winnerId: number, loserId: number, reason: string): Promise<void> {
+  await run("UPDATE users SET wins = wins + 1 WHERE id = ?", [winnerId]);
+  await run("UPDATE users SET losses = losses + 1 WHERE id = ?", [loserId]);
+  await run("INSERT INTO matches (winner_id, loser_id, reason, ended_at) VALUES (?, ?, ?, ?)", [
     winnerId,
     loserId,
     reason,
     Date.now(),
-  );
+  ]);
 }
 
-export function leaderboard(limit = 10): User[] {
-  const rows = getDb()
-    .prepare(
-      "SELECT * FROM users WHERE wins + losses > 0 AND banned = 0 ORDER BY wins DESC, losses ASC, id ASC LIMIT ?",
-    )
-    .all(limit) as unknown as UserRow[];
+export async function leaderboard(limit = 10): Promise<User[]> {
+  const rows = await all<UserRow>(
+    "SELECT * FROM users WHERE wins + losses > 0 AND banned = 0 ORDER BY wins DESC, losses ASC, id ASC LIMIT ?",
+    [limit],
+  );
   return rows.map(toUser);
 }
 
