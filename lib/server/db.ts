@@ -39,6 +39,33 @@ const SCHEMA = `
     ended_at  INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS matches_ended ON matches(ended_at);
+
+  CREATE TABLE IF NOT EXISTS chat_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER,
+    username   TEXT NOT NULL,
+    country    TEXT,
+    body       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS chat_user ON chat_messages(user_id);
+
+  CREATE TABLE IF NOT EXISTS news (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    author     TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS news_created ON news(created_at);
+
+  CREATE TABLE IF NOT EXISTS avatars (
+    user_id    INTEGER PRIMARY KEY,
+    mime       TEXT NOT NULL,
+    data       TEXT NOT NULL,          -- base64
+    updated_at INTEGER NOT NULL
+  );
 `;
 
 function makeClient(): Client {

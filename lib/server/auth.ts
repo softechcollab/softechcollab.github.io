@@ -158,6 +158,15 @@ export async function checkCredentials(login: string, password: string): Promise
   return row.banned ? "banned" : toUser(row);
 }
 
+/** checks the current password, then sets a new one and signs out every device (the caller starts a fresh session) */
+export async function changePassword(userId: number, current: string, next: string): Promise<boolean> {
+  const row = await one<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", [userId]);
+  if (!row || !(await verifyPassword(current, row.password_hash))) return false;
+  await run("UPDATE users SET password_hash = ? WHERE id = ?", [await hashPassword(next), userId]);
+  await run("DELETE FROM sessions WHERE user_id = ?", [userId]);
+  return true;
+}
+
 /* ---------- sessions ---------- */
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");

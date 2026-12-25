@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import SiteHeader from "@/components/SiteHeader";
 import AdminActions from "@/components/AdminActions";
+import NewsAdmin from "@/components/NewsAdmin";
+import { listNews } from "@/lib/server/news";
 import { getCurrentUser } from "@/lib/session";
 import { listUsers, liveStats, recentMatches, totals } from "@/lib/server/admin";
 import { countryName } from "@/lib/countries";
@@ -18,7 +20,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (!me.isAdmin) redirect("/");
 
   const { q = "" } = await searchParams;
-  const [t, users, matches] = await Promise.all([totals(), listUsers(q), recentMatches()]);
+  const [t, users, matches, news] = await Promise.all([totals(), listUsers(q), recentMatches(), listNews(100)]);
   const live = liveStats();
 
   return (
@@ -36,6 +38,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <Stat label="Accounts" value={t.users} note={`${t.newThisWeek} new this week · ${t.banned} banned`} />
           <Stat label="Online matches" value={t.matches} note={`${t.matchesThisWeek} this week`} />
         </section>
+
+        <NewsAdmin posts={news.map(n => ({ id: n.id, title: n.title, body: n.body, author: n.author, createdAt: n.createdAt }))} />
 
         <section className="admin-card">
           <div className="admin-card-head">

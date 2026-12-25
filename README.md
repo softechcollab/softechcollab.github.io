@@ -2,14 +2,19 @@
 
 A falling-block puzzle game site built with Next.js, TypeScript and Node.js.
 
-- **Intro page** (`/`) with game modes, how to play and the online leaderboard
-- **Play** (`/play`), open to everyone:
-  - vs the bot (4 levels, stages get harder): no account needed
-  - 2 players on one keyboard: no account needed
-  - online vs another player (quick match or a private room code): **account needed**
-- **Sign up** (`/signup`): username, email, country, date of birth (13 or older), password + confirm.
-  **Sign in** (`/signin`) with username or email. Accounts are stored in SQLite (built into Node 24)
-  with scrypt-hashed passwords and an httpOnly session cookie.
+- **First page** (`/`): welcome text, live numbers, and two games anyone can play straight away
+  (they open full screen over the page): vs the bot (4 levels, stages get harder) and 2 players on one keyboard
+- **Online lobby** (`/play`, **account needed**): everyone online with their photo, **Challenge** a player
+  (they accept or decline), quick match, private room codes, and a live **chat** (messages are saved;
+  admins can delete them). WebSockets: `/ws` for play, `/chat-ws` for chat.
+- **My page** (`/me`, click your photo in the header): your record, change your profile photo,
+  change your password (needs the current one; signs you out on other devices)
+- **News** (`/news`): list of news, click a title for the full story (`/news/<id>`). Admins write, edit and
+  delete news in the **News** section of the admin page; publishing also shows a notice in the lobby chat.
+- **Give up** button in every game (online it counts as a loss)
+- **Sign up** (`/signup`): profile photo (**required**, cropped and shrunk in the browser), username, email,
+  country, date of birth (13 or older), password + confirm. **Sign in** (`/signin`) with username or email.
+  Accounts are stored in Turso / libSQL with scrypt-hashed passwords and an httpOnly session cookie.
 - **Admin** (`/admin`, admins only): live players and matches, all accounts with search,
   ban / unban, make or remove admin, delete account, recent online matches
 

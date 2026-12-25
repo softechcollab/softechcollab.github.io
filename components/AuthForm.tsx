@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { shrinkPhoto } from "@/lib/photo";
 
 type Country = { code: string; name: string };
 
@@ -19,11 +20,17 @@ export default function AuthForm({
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [avatar, setAvatar] = useState("");
   const signup = mode === "signup";
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    if (signup && !avatar) {
+      setError("Please add a profile photo.");
+      return;
+    }
+    if (signup) data.avatar = avatar;
     if (signup && data.password !== data.confirm) {
       setError("The two passwords don't match.");
       return;
@@ -54,11 +61,36 @@ export default function AuthForm({
     <form className="auth-card" onSubmit={submit} noValidate>
       <h1>{signup ? "Create your account" : "Welcome back"}</h1>
       <p className="muted">
-        {signup ? "An account lets you play online and appear on the leaderboard." : "Sign in to play online."}
+        {signup ? "An account lets you play online, challenge other players and chat." : "Sign in to play online."}
       </p>
 
       {signup ? (
         <>
+          <div className="avatar-pick">
+            <label className={`avatar-drop${avatar ? " has" : ""}`}>
+              {avatar ? <img src={avatar} alt="Your profile photo" /> : <span aria-hidden="true">📷</span>}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                className="sr-only"
+                aria-label="Profile photo"
+                onChange={async e => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    setAvatar(await shrinkPhoto(file));
+                    setError("");
+                  } catch {
+                    setError("That photo couldn’t be opened. Please try a JPEG or PNG.");
+                  }
+                }}
+              />
+            </label>
+            <div>
+              <b>Profile photo <span className="req">(required)</span></b>
+              <span className="hint">{avatar ? "Looks good! Click the photo to change it." : "Click the circle to choose a photo. Other players see it next to your name."}</span>
+            </div>
+          </div>
           <label>
             Username
             <input name="username" autoComplete="username" required minLength={3} maxLength={20}
@@ -119,7 +151,7 @@ export default function AuthForm({
         )}
       </p>
       <p className="switch small">
-        <Link href="/play">Or play vs the bot without an account</Link>
+        <Link href="/">Or play vs the bot without an account</Link>
       </p>
     </form>
   );

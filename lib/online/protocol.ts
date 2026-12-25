@@ -8,6 +8,11 @@ export interface PublicUser {
   losses: number;
 }
 
+/** a player in the lobby list; busy = in a match, a room or the quick-match queue */
+export interface LobbyUser extends PublicUser {
+  status: "idle" | "busy";
+}
+
 /** what a player's board looks like right now, sent to the opponent several times a second */
 export interface BoardSnapshot {
   grid: Cell[][];
@@ -37,7 +42,11 @@ export type ClientMsg =
   | ({ t: "attack" } & Attack)
   | { t: "dead" }
   | { t: "rematch" }
-  | { t: "leave" };
+  | { t: "leave" }
+  | { t: "invite"; to: string } // challenge a player from the lobby
+  | { t: "uninvite" } // take back your challenge
+  | { t: "accept"; from: string }
+  | { t: "decline"; from: string };
 
 export type EndReason = "topout" | "left";
 
@@ -52,4 +61,9 @@ export type ServerMsg =
   | ({ t: "attack" } & Attack)
   | { t: "end"; result: "win" | "lose"; reason: EndReason; you: PublicUser; opponent: PublicUser }
   | { t: "opp-rematch" }
-  | { t: "opp-left" };
+  | { t: "opp-left" }
+  | { t: "lobby"; users: LobbyUser[] }
+  | { t: "invited"; from: PublicUser } // someone challenged you
+  | { t: "invite-sent"; to: PublicUser }
+  | { t: "invite-gone"; from: string } // a challenge to you was taken back or expired
+  | { t: "declined"; by: string; reason: "declined" | "busy" | "gone" }; // your challenge did not happen

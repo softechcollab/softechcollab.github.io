@@ -1,11 +1,11 @@
-// Online play: quick match, private rooms and relaying board state between two players.
+// Online play: lobby of players, challenges, quick match, private rooms and relaying board state between two players.
 // Runs inside the Node server (server.ts). Plain Node TypeScript: `import type` for types, no enums.
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, WebSocket } from "ws";
 import { SESSION_COOKIE, getUserBySession, readCookie, recordResult } from "../lib/server/auth.ts";
 import type { User } from "../lib/server/auth.ts";
-import type { ClientMsg, PublicUser, ServerMsg } from "../lib/online/protocol.ts";
+import type { ClientMsg, LobbyUser, PublicUser, ServerMsg } from "../lib/online/protocol.ts";
 
 const COLS = 10;
 const ROWS = 20;
@@ -18,6 +18,8 @@ interface Client {
   user: User;
   room: Room | null;
   alive: boolean;
+  /** the player this client has challenged, waiting for an answer */
+  invite: Client | null;
 }
 
 interface Room {
@@ -30,6 +32,7 @@ interface Room {
 
 const queue: Client[] = [];
 const rooms = new Map<string, Room>();
+const clients = new Set<Client>();
 
 const pub = (u: User): PublicUser => ({ username: u.username, country: u.country, wins: u.wins, losses: u.losses });
 
@@ -141,6 +144,51 @@ function isBoardSnapshot(s: unknown): boolean {
   return Array.isArray(grid) && grid.length === ROWS && grid.every(r => Array.isArray(r) && r.length === COLS);
 }
 
+const busy = (c: Client) => !!c.room || queue.includes(c);
+const isOpen = (c: Client) => clients.has(c) && c.ws.readyState === WebSocket.OPEN;
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** challenges that can no longer happen (someone left or started another game) are called off */
+function sweepInvites(): void {
+  for (const c of clients) {
+    const t = c.invite;
+    if (!t) continue;
+    if (!isOpen(c) || busy(c)) {
+      c.invite = null;
+      send(t, { t: "invite-gone", from: c.user.username });
+    } else if (!isOpen(t) || busy(t)) {
+      c.invite = null;
+      send(c, { t: "declined", by: t.user.username, reason: isOpen(t) ? "busy" : "gone" });
+      send(t, { t: "invite-gone", from: c.user.username });
+    }
+  }
+}
+
+/** everyone online, one entry per account (idle if any of their tabs is free) */
+function lobbyList(): LobbyUser[] {
+  const byId = new Map<number, LobbyUser>();
+  for (const c of clients) {
+    const prev = byId.get(c.user.id);
+    const status = busy(c) ? "busy" : "idle";
+    if (!prev) byId.set(c.user.id, { ...pub(c.user), status });
+    else if (status === "idle") prev.status = "idle";
+  }
+  return [...byId.values()].sort((a, b) => (a.status === b.status ? a.username.localeCompare(b.username) : a.status === "idle" ? -1 : 1));
+}
+
+let lobbyQueued = false;
+/** something changed: tidy up challenges and send everyone the new lobby (batched) */
+function changed(): void {
+  if (lobbyQueued) return;
+  lobbyQueued = true;
+  setImmediate(() => {
+    lobbyQueued = false;
+    sweepInvites();
+    const data = JSON.stringify({ t: "lobby", users: lobbyList() } satisfies ServerMsg);
+    for (const c of clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(data);
+  });
+}
+
 function handle(c: Client, msg: ClientMsg): void {
   const room = c.room;
   switch (msg.t) {
@@ -204,6 +252,44 @@ function handle(c: Client, msg: ClientMsg): void {
     case "dead":
       if (room && room.state === "playing") finish(room, c, "topout");
       return;
+    case "invite": {
+      if (busy(c) || typeof msg.to !== "string") return;
+      const target = [...clients].find(x => sameName(x.user.username, msg.to) && x.user.id !== c.user.id && isOpen(x) && !busy(x));
+      if (!target) {
+        send(c, { t: "error", message: `${msg.to.slice(0, 20)} isn’t free to play right now.` });
+        return;
+      }
+      if (c.invite && c.invite !== target) send(c.invite, { t: "invite-gone", from: c.user.username });
+      c.invite = target;
+      send(target, { t: "invited", from: pub(c.user) });
+      send(c, { t: "invite-sent", to: pub(target.user) });
+      return;
+    }
+    case "uninvite":
+      if (c.invite) send(c.invite, { t: "invite-gone", from: c.user.username });
+      c.invite = null;
+      return;
+    case "accept":
+    case "decline": {
+      if (typeof msg.from !== "string") return;
+      const inviter = [...clients].find(x => x.invite === c && sameName(x.user.username, msg.from));
+      if (!inviter) {
+        if (msg.t === "accept") send(c, { t: "error", message: "That challenge isn’t available any more." });
+        return;
+      }
+      inviter.invite = null;
+      if (msg.t === "decline") {
+        send(inviter, { t: "declined", by: c.user.username, reason: "declined" });
+        return;
+      }
+      if (busy(inviter) || busy(c) || !isOpen(inviter)) {
+        send(c, { t: "error", message: "That challenge isn’t available any more." });
+        return;
+      }
+      if (c.invite) { send(c.invite, { t: "invite-gone", from: c.user.username }); c.invite = null; }
+      startCountdown(newRoom([inviter, c], null));
+      return;
+    }
     case "rematch": {
       if (!room || room.state !== "over" || room.players.length !== 2) return;
       room.rematch.add(c);
@@ -215,7 +301,7 @@ function handle(c: Client, msg: ClientMsg): void {
   }
 }
 
-function sameOrigin(req: IncomingMessage): boolean {
+export function sameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true; // non-browser client; still needs a valid session
   try {
@@ -225,14 +311,13 @@ function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
-function reject(socket: Duplex, status: string): void {
+export function reject(socket: Duplex, status: string): void {
   socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
   socket.destroy();
 }
 
 export function attachRealtime(server: Server): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
-  const clients = new Set<Client>();
 
   live.__stackfallLive = () => {
     let playing = 0, waiting = 0;
@@ -265,7 +350,7 @@ export function attachRealtime(server: Server): void {
 
     const signedIn = user;
     wss.handleUpgrade(req, socket, head, ws => {
-      const client: Client = { ws, user: signedIn, room: null, alive: true };
+      const client: Client = { ws, user: signedIn, room: null, alive: true, invite: null };
       ws.on("pong", () => { client.alive = true; });
       ws.on("message", data => {
         let msg: ClientMsg;
@@ -274,15 +359,22 @@ export function attachRealtime(server: Server): void {
         } catch {
           return;
         }
-        if (msg && typeof msg === "object" && typeof msg.t === "string") handle(client, msg);
+        if (msg && typeof msg === "object" && typeof msg.t === "string") {
+          handle(client, msg);
+          if (msg.t !== "state" && msg.t !== "attack") changed();
+        }
       });
       ws.on("close", () => {
         clients.delete(client);
+        if (client.invite) send(client.invite, { t: "invite-gone", from: signedIn.username });
+        client.invite = null;
         leave(client);
+        changed();
       });
       ws.on("error", () => ws.terminate());
       clients.add(client);
       send(client, { t: "hello", user: pub(signedIn) });
+      changed();
     });
   });
 

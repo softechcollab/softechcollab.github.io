@@ -7,7 +7,9 @@ import { LEVELS, LEVEL_KEYS, type LevelKey } from "@/lib/stackfall/constants";
 import type { BoardStats } from "@/lib/stackfall/board";
 import { Match, type EndResult, type Mode, type NetLink, type StageInfo } from "@/lib/stackfall/match";
 import { OnlineClient } from "@/lib/online/client";
-import type { PublicUser, ServerMsg } from "@/lib/online/protocol";
+import type { LobbyUser, PublicUser, ServerMsg } from "@/lib/online/protocol";
+import OnlineLobby from "./OnlineLobby";
+import Avatar from "./Avatar";
 import { countryFlag } from "@/lib/countries";
 
 type Screen = "main" | "online" | "pause" | "end" | null;
@@ -48,7 +50,25 @@ function writeStorage(key: string, value: unknown): void {
 const record = (u: PublicUser | null) => (u ? `${u.wins}–${u.losses}` : "–");
 const flagged = (u: PublicUser | null) => (u ? `${countryFlag(u.country)} ${u.username}`.trim() : "");
 
-export default function Stackfall({ user, isAdmin = false }: { user: PublicUser | null; isAdmin?: boolean }) {
+/**
+ * The game. variant "home": bot and two-player games, shown over the first page.
+ * variant "online": the lobby (players, challenges, chat) and online matches.
+ */
+export default function Stackfall({
+  user,
+  isAdmin = false,
+  variant = "home",
+  autoStart,
+  onClose,
+}: {
+  user: PublicUser | null;
+  isAdmin?: boolean;
+  variant?: "home" | "online";
+  /** home: start this game straight away */
+  autoStart?: "bot" | "local";
+  /** home: close the game and go back to the page */
+  onClose?: () => void;
+}) {
   const router = useRouter();
   const playerBoard = useRef<HTMLCanvasElement>(null);
   const playerNext = useRef<HTMLCanvasElement>(null);
@@ -59,10 +79,11 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
   const fx = useRef<HTMLCanvasElement>(null);
   const firstButton = useRef<HTMLButtonElement>(null);
   const match = useRef<Match | null>(null);
+  const gaveUp = useRef<"p1" | "p2" | null>(null); // who pressed Give up in the current match
   const client = useRef<OnlineClient | null>(null);
   const modeRef = useRef<Mode>("bot");
 
-  const [screen, setScreen] = useState<Screen>("main");
+  const [screen, setScreen] = useState<Screen>(variant === "online" ? "online" : "main");
   const [message, setMessage] = useState(INTRO);
   const [endResult, setEndResult] = useState<EndResult | null>(null);
   const [mode, setModeState] = useState<Mode>("bot");
@@ -75,8 +96,11 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
   const [botRecord, setBotRecord] = useState({ wins: 0, losses: 0 });
   const [me, setMe] = useState<PublicUser | null>(user);
   const [online, setOnline] = useState<OnlineState>(ONLINE_START);
-  const [joinCode, setJoinCode] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [lobby, setLobby] = useState<LobbyUser[]>([]);
+  const [incoming, setIncoming] = useState<PublicUser[]>([]); // players who challenged me
+  const [outgoing, setOutgoing] = useState<PublicUser | null>(null); // the player I challenged
+  const [notice, setNotice] = useState("");
 
   function setMode(m: Mode) {
     modeRef.current = m;
@@ -124,15 +148,16 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
           setEndResult(result);
           if (current === "online") {
             // the server's "end" message fills in the details a moment later
-            setMessage(result === "win" ? "You win!" : "You topped out.");
+            setMessage(result === "win" ? "You win!" : gaveUp.current ? "You gave up." : "You topped out.");
           } else if (result === "p1" || result === "p2") {
-            setMessage(`${result === "p1" ? "Player 1" : "Player 2"} wins!`);
+            const winner = result === "p1" ? "Player 1" : "Player 2";
+            setMessage(gaveUp.current ? `${gaveUp.current === "p1" ? "Player 1" : "Player 2"} gave up. ${winner} wins!` : `${winner} wins!`);
           } else if (result === "win") {
             setBotRecord(r => ({ ...r, wins: r.wins + 1 }));
             setMessage(`Stage ${stageNo} cleared! Your score: ${score}. The bot gets stronger next stage.`);
           } else if (result === "lose") {
             setBotRecord(r => ({ ...r, losses: r.losses + 1 }));
-            setMessage(`The bot won stage ${stageNo}. Your score: ${score}`);
+            setMessage(gaveUp.current ? `You gave up stage ${stageNo}. Your score: ${score}` : `The bot won stage ${stageNo}. Your score: ${score}`);
           } else {
             setMessage(`Score: ${score}`);
           }
@@ -171,7 +196,31 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
       case "error":
         setOnline(o => ({ ...o, status: "idle", error: msg.message }));
         break;
+      case "lobby":
+        setLobby(msg.users);
+        break;
+      case "invited":
+        setIncoming(list => [...list.filter(u => u.username !== msg.from.username), msg.from]);
+        break;
+      case "invite-sent":
+        setOutgoing(msg.to);
+        setNotice("");
+        break;
+      case "invite-gone":
+        setIncoming(list => list.filter(u => u.username !== msg.from));
+        break;
+      case "declined":
+        setOutgoing(null);
+        setNotice(
+          msg.reason === "declined" ? `${msg.by} said no this time.`
+            : msg.reason === "busy" ? `${msg.by} started another game.`
+              : `${msg.by} went offline.`,
+        );
+        break;
       case "matched":
+        setIncoming([]);
+        setOutgoing(null);
+        setNotice("");
         setMode("online");
         setScreen("online");
         setOnline(o => ({
@@ -185,6 +234,7 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
       case "start":
         setOnline(o => ({ ...o, status: "playing" }));
         setScreen(null);
+        gaveUp.current = null;
         m?.start("online", undefined, false, { startRows: msg.startRows, net });
         break;
       case "opp":
@@ -202,7 +252,7 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
         setMessage(
           msg.result === "win"
             ? msg.reason === "left" ? `${name} left the match. You win!` : `You beat ${name}!`
-            : `${name} wins this one.`,
+            : gaveUp.current ? `You gave up. ${name} wins this one.` : `${name} wins this one.`,
         );
         setScreen("end");
         break;
@@ -238,14 +288,32 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
     );
   }
 
-  function openOnline() {
-    if (!me) {
-      router.push("/signin");
-      return;
-    }
+  // the online page connects as soon as it opens
+  useEffect(() => {
+    if (variant !== "online") return;
     setMode("online");
+    connect();
+    return () => { client.current?.close(); client.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
+
+  // home: start the chosen game once the engine and saved bot level are ready
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || !loaded || autoStarted.current || !match.current) return;
+    autoStarted.current = true;
+    play(autoStart);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once when ready
+  }, [autoStart, loaded]);
+
+  function backToLobby() {
+    client.current?.send({ t: "leave" });
+    match.current?.quit();
     setScreen("online");
-    if (!client.current) connect();
+    setOnline(o => ({
+      ...o, status: client.current ? "idle" : "closed", code: null, opponent: null, error: "",
+      oppRematch: false, rematchSent: false, oppLeft: false,
+    }));
   }
 
   function cancelWaiting() {
@@ -270,21 +338,28 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
   function play(m: Mode) {
     setMode(m);
     setScreen(null);
+    gaveUp.current = null;
     match.current?.start(m, { speed, accuracy });
   }
   function nextStage() {
     setScreen(null);
+    gaveUp.current = null;
     match.current?.nextStage();
   }
   function retry() {
     setScreen(null);
+    gaveUp.current = null;
     match.current?.retry();
+  }
+  function giveUp(who: "p1" | "p2" = "p1") {
+    gaveUp.current = who;
+    match.current?.giveUp(who);
   }
   function resume() {
     match.current?.togglePause();
   }
   function toMenu() {
-    if (modeRef.current === "online") return leaveOnline();
+    if (modeRef.current === "online") return variant === "online" ? backToLobby() : leaveOnline();
     match.current?.quit();
     setMessage(INTRO);
     setScreen("main");
@@ -352,6 +427,7 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
             <Stat label="Level" value={playerStats.level} />
             {mode === "bot" && <Stat label="Stage" value={stageNo} />}
             {mode === "online" ? <Stat label="Online" value={record(me)} /> : <Stat label="Best" value={Math.max(best, playerStats.score)} />}
+            {screen === null && <GiveUpButton label={mode === "local" ? "P1 give up" : "Give up"} onConfirm={() => giveUp("p1")} />}
           </div>
         </section>
 
@@ -380,13 +456,38 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
                 <b>Right Shift</b> hold
               </div>
             )}
+            {mode === "local" && screen === null && <GiveUpButton label="P2 give up" onConfirm={() => giveUp("p2")} />}
           </div>
         </section>
       </div>
 
       <canvas ref={fx} id="fx" />
 
-      {screen && (
+      {variant === "online" && screen === "online" && online.status !== "countdown" && (
+        <OnlineLobby
+          me={me}
+          isAdmin={isAdmin}
+          status={online.status}
+          code={online.code}
+          error={online.error}
+          notice={notice}
+          lobby={lobby}
+          incoming={incoming}
+          outgoing={outgoing}
+          onQuick={() => client.current?.send({ t: "quick" })}
+          onCreate={() => client.current?.send({ t: "create" })}
+          onJoin={code => client.current?.send({ t: "join", code })}
+          onCancel={cancelWaiting}
+          onInvite={name => { setNotice(""); client.current?.send({ t: "invite", to: name }); }}
+          onUninvite={() => { client.current?.send({ t: "uninvite" }); setOutgoing(null); }}
+          onAccept={name => client.current?.send({ t: "accept", from: name })}
+          onDecline={name => { client.current?.send({ t: "decline", from: name }); setIncoming(l => l.filter(u => u.username !== name)); }}
+          onReconnect={connect}
+          onSignOut={signOut}
+        />
+      )}
+
+      {screen && !(variant === "online" && screen === "online" && online.status !== "countdown") && (
         <div id="overlay">
           <h1>STACKFALL</h1>
           {screen !== "online" && <p>{message}</p>}
@@ -396,7 +497,6 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
               <div className="row modes">
                 <button ref={firstButton} onClick={() => play("bot")}>Play vs bot</button>
                 <button className="alt" onClick={() => play("local")}>2 players (one keyboard)</button>
-                <button onClick={openOnline}>{me ? "Play online" : "Sign in to play online"}</button>
               </div>
               <div className="settings">
                 <h2>Bot level</h2>
@@ -418,85 +518,23 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
                     value={accuracy} onChange={e => setAccuracy(Number(e.target.value))} />
                 </div>
               </div>
-              {me ? (
-                <p className="account">
-                  Signed in as <b>{flagged(me)}</b> · online record {record(me)}
-                  <br />
-                  <Link href="/">Home</Link>
-                  {isAdmin && <> · <Link href="/admin">Admin</Link></>}
-                  {" · "}<button className="link" onClick={signOut}>Sign out</button>
-                </p>
-              ) : (
-                <p className="account">
-                  Playing as a guest. <Link href="/signup">Sign up</Link> or <Link href="/signin">sign in</Link> to play online.
-                  <br />
-                  <Link href="/">Home</Link>
-                </p>
-              )}
+              <p className="account">
+                {me ? <>Signed in as <b>{flagged(me)}</b> · </> : <>Playing as a guest · </>}
+                <Link href="/play">{me ? "Play online" : "Sign in to play online"}</Link>
+                {isAdmin && <> · <Link href="/admin">Admin</Link></>}
+              </p>
+              {onClose && <div className="row"><button className="alt" onClick={() => { match.current?.quit(); onClose(); }}>✕ Close game</button></div>}
             </div>
           )}
 
-          {screen === "online" && (
+          {screen === "online" && online.status === "countdown" && online.opponent && (
             <div className="online">
-              <h2>Play online</h2>
-              {online.error && <p className="error" role="alert">{online.error}</p>}
-
-              {online.status === "connecting" && <p>Connecting…</p>}
-
-              {online.status === "idle" && (
-                <>
-                  <p>Find a random opponent, or make a private room and send the code to a friend.</p>
-                  <div className="row">
-                    <button ref={firstButton} onClick={() => client.current?.send({ t: "quick" })}>Quick match</button>
-                    <button className="alt" onClick={() => client.current?.send({ t: "create" })}>Create room</button>
-                  </div>
-                  <form
-                    className="row join"
-                    onSubmit={e => {
-                      e.preventDefault();
-                      if (joinCode.trim()) client.current?.send({ t: "join", code: joinCode });
-                    }}
-                  >
-                    <label htmlFor="code" className="sr-only">Room code</label>
-                    <input id="code" value={joinCode} maxLength={5} placeholder="Room code" autoComplete="off"
-                      onChange={e => setJoinCode(e.target.value.toUpperCase())} />
-                    <button type="submit" className="alt">Join</button>
-                  </form>
-                  <div className="row"><button className="alt" onClick={leaveOnline}>Back</button></div>
-                </>
-              )}
-
-              {online.status === "queue" && (
-                <>
-                  <p className="pulse">Looking for an opponent…</p>
-                  <div className="row"><button ref={firstButton} className="alt" onClick={cancelWaiting}>Cancel</button></div>
-                </>
-              )}
-
-              {online.status === "room" && (
-                <>
-                  <p>Your room code</p>
-                  <div className="code">{online.code}</div>
-                  <p className="pulse">Send this code to a friend. Waiting for them to join…</p>
-                  <div className="row"><button ref={firstButton} className="alt" onClick={cancelWaiting}>Cancel</button></div>
-                </>
-              )}
-
-              {online.status === "countdown" && online.opponent && (
-                <>
-                  <p>
-                    <b>{flagged(me)}</b> vs <b>{flagged(online.opponent)}</b> ({record(online.opponent)})
-                  </p>
-                  <div className="code">{online.seconds}</div>
-                </>
-              )}
-
-              {online.status === "closed" && (
-                <div className="row">
-                  <button ref={firstButton} onClick={connect}>Reconnect</button>
-                  <button className="alt" onClick={leaveOnline}>Back</button>
-                </div>
-              )}
+              <div className="vs-line">
+                <span><Avatar name={me?.username ?? ""} size={64} /><b>{flagged(me)}</b></span>
+                <em>VS</em>
+                <span><Avatar name={online.opponent.username} size={64} /><b>{flagged(online.opponent)}</b><small>{record(online.opponent)}</small></span>
+              </div>
+              <div className="code">{online.seconds}</div>
             </div>
           )}
 
@@ -525,7 +563,7 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
                     {mode === "bot" && endResult === "lose" ? `Retry stage ${stageNo}` : "Rematch"}
                   </button>
                 )}
-                <button className="alt" onClick={toMenu}>Menu</button>
+                <button className="alt" onClick={toMenu}>{mode === "online" ? "Back to lobby" : "Menu"}</button>
               </div>
             </>
           )}
@@ -533,12 +571,41 @@ export default function Stackfall({ user, isAdmin = false }: { user: PublicUser 
           {screen === "pause" && (
             <div className="row">
               <button ref={firstButton} onClick={resume}>Resume</button>
+              {mode === "local" ? (
+                <>
+                  <button className="alt" onClick={() => giveUp("p1")}>P1 gives up</button>
+                  <button className="alt" onClick={() => giveUp("p2")}>P2 gives up</button>
+                </>
+              ) : (
+                <button className="alt" onClick={() => giveUp("p1")}>Give up</button>
+              )}
               <button className="alt" onClick={toMenu}>Quit</button>
             </div>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+/** asks once more before conceding; never takes keyboard focus, so Space/Enter keep controlling the game */
+function GiveUpButton({ label, onConfirm }: { label: string; onConfirm: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={`give-up${armed ? " armed" : ""}`}
+      onMouseDown={e => e.preventDefault()}
+      onClick={() => (armed ? onConfirm() : setArmed(true))}
+    >
+      {armed ? "Click again to give up" : `🏳 ${label}`}
+    </button>
   );
 }
 

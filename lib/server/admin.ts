@@ -114,6 +114,8 @@ export async function applyAdminAction(userId: number, action: AdminAction): Pro
       await run("DELETE FROM sessions WHERE user_id = ?", [userId]);
       await run("UPDATE matches SET winner_id = NULL WHERE winner_id = ?", [userId]);
       await run("UPDATE matches SET loser_id = NULL WHERE loser_id = ?", [userId]);
+      await run("DELETE FROM chat_messages WHERE user_id = ?", [userId]);
+      await run("DELETE FROM avatars WHERE user_id = ?", [userId]);
       await run("DELETE FROM users WHERE id = ?", [userId]);
       break;
   }

@@ -212,6 +212,21 @@ export class Match {
     }
   }
 
+  /** concede the current match; in two-player mode `who` says which player gives up */
+  giveUp(who: "p1" | "p2" = "p1"): void {
+    if (!this.running) return;
+    if (this.paused) { this.paused = false; this.cb.onResume(); }
+    if (this.mode === "online") {
+      this.sendState();
+      this.net?.sendDead(); // the server records it as a loss and tells the opponent they won
+      this.finish("lose");
+    } else if (this.mode === "local") {
+      this.finish(who === "p1" ? "p2" : "p1");
+    } else {
+      this.finish("lose");
+    }
+  }
+
   quit(): void {
     this.running = false;
     this.paused = false;
