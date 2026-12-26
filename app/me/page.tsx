@@ -7,13 +7,18 @@ import { PasswordForm, PhotoForm } from "@/components/AccountForms";
 import { getCurrentUser } from "@/lib/session";
 import { one } from "@/lib/server/db";
 import { countryName } from "@/lib/countries";
+import { pointsLabel, profile } from "@/lib/server/ranking";
 
 export const metadata: Metadata = { title: "My page · Stackfall" };
 
 export default async function MyPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  const extra = await one<{ created_at: number }>("SELECT created_at FROM users WHERE id = ?", [user.id]);
+  const [extra, prof] = await Promise.all([
+    one<{ created_at: number }>("SELECT created_at FROM users WHERE id = ?", [user.id]),
+    profile(user.username),
+  ]);
+  const points = user.wins - user.losses;
   const played = user.wins + user.losses;
   const rate = played ? Math.round((user.wins / played) * 100) : 0;
   const since = extra ? new Date(extra.created_at).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) : "";
@@ -32,13 +37,15 @@ export default async function MyPage() {
               {user.isAdmin && <> · <span className="pill admin-pill">Admin</span></>}
             </p>
           </div>
+          <Link href={`/u/${encodeURIComponent(user.username)}`} className="btn btn-ghost">See my public profile</Link>
           <Link href="/play" className="btn btn-primary">Go to the lobby</Link>
         </section>
 
         <dl className="stats me-stats">
+          <div><dt>Rank</dt><dd><Link href="/ranking#me" className="plain">#{prof?.rank ?? "–"}</Link></dd></div>
+          <div><dt>Points</dt><dd className={points < 0 ? "neg" : "pos"}>{pointsLabel(points)}</dd></div>
           <div><dt>Wins</dt><dd>{user.wins}</dd></div>
           <div><dt>Losses</dt><dd>{user.losses}</dd></div>
-          <div><dt>Matches</dt><dd>{played}</dd></div>
           <div><dt>Win rate</dt><dd>{rate}%</dd></div>
         </dl>
 

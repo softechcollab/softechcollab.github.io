@@ -1,13 +1,14 @@
-// Site-wide chat room over a WebSocket at /chat-ws. Anyone can read; signed-in users can write.
+// Chat over a WebSocket at /chat-ws: the General room (anyone can read; signed-in users can write)
+// and DMs, private messages between two signed-in players.
 // Runs inside the Node server (server.ts). Plain Node TypeScript: `import type` for types, no enums.
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, WebSocket } from "ws";
 import { SESSION_COOKIE, getUserBySession, readCookie } from "../lib/server/auth.ts";
 import type { User } from "../lib/server/auth.ts";
-import { all, run } from "../lib/server/db.ts";
-import { CHAT_HISTORY, CHAT_MAX } from "../lib/chat/protocol.ts";
-import type { ChatClientMsg, ChatMessage, ChatServerMsg } from "../lib/chat/protocol.ts";
+import { all, one, run } from "../lib/server/db.ts";
+import { CHAT_HISTORY, CHAT_MAX, DM_HISTORY } from "../lib/chat/protocol.ts";
+import type { ChatClientMsg, ChatMessage, ChatServerMsg, DmMessage, DmThread } from "../lib/chat/protocol.ts";
 import { reject, sameOrigin } from "./realtime.ts";
 
 const KEEP = 1000; // messages kept in the database
@@ -40,6 +41,40 @@ async function history(): Promise<ChatMessage[]> {
     [CHAT_HISTORY],
   );
   return rows.reverse().map(r => ({ id: r.id, username: r.username, country: r.country, text: r.body, at: r.created_at }));
+}
+
+/** the DM conversations of a signed-in player, newest first */
+async function threads(userId: number): Promise<DmThread[]> {
+  const rows = await all<{ username: string; last_at: number; unread: number }>(
+    `SELECT u.username, MAX(d.created_at) AS last_at,
+            SUM(CASE WHEN d.to_id = ? AND d.read_at IS NULL THEN 1 ELSE 0 END) AS unread
+     FROM (SELECT CASE WHEN from_id = ? THEN to_id ELSE from_id END AS other_id, to_id, read_at, created_at
+           FROM dm_messages WHERE from_id = ? OR to_id = ?) d
+     JOIN users u ON u.id = d.other_id
+     GROUP BY d.other_id ORDER BY last_at DESC LIMIT 50`,
+    [userId, userId, userId, userId],
+  );
+  return rows.map(r => ({ with: r.username, lastAt: Number(r.last_at), unread: Number(r.unread) }));
+}
+
+async function findUser(name: unknown): Promise<{ id: number; username: string } | null> {
+  if (typeof name !== "string" || !name || name.length > 40) return null;
+  const row = await one<{ id: number; username: string }>(
+    "SELECT id, username FROM users WHERE username = ? COLLATE NOCASE AND banned = 0", [name]);
+  return row ? { id: Number(row.id), username: row.username } : null;
+}
+
+async function dmHistory(me: User, other: { id: number; username: string }): Promise<DmMessage[]> {
+  const rows = await all<{ id: number; from_id: number; body: string; created_at: number }>(
+    `SELECT id, from_id, body, created_at FROM dm_messages
+     WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)
+     ORDER BY id DESC LIMIT ?`,
+    [me.id, other.id, other.id, me.id, DM_HISTORY],
+  );
+  return rows.reverse().map(r => {
+    const mine = Number(r.from_id) === me.id;
+    return { id: Number(r.id), from: mine ? me.username : other.username, to: mine ? other.username : me.username, text: r.body, at: Number(r.created_at) };
+  });
 }
 
 export function attachChat(server: Server): void {
@@ -95,6 +130,26 @@ export function attachChat(server: Server): void {
       const id = Number(res.lastInsertRowid);
       broadcast({ t: "msg", m: { id, username: c.user.username, country: c.user.country, text, at } });
       if (++inserts % 50 === 0) await run("DELETE FROM chat_messages WHERE id <= ?", [id - KEEP]);
+    } else if (msg.t === "dm") {
+      if (!c.user) return send(c, { t: "error", message: "Sign in to send messages." });
+      const text = clean(msg.text);
+      if (!text) return;
+      if (text.length > CHAT_MAX) return send(c, { t: "error", message: `Messages can be up to ${CHAT_MAX} characters.` });
+      const other = await findUser(msg.to);
+      if (!other) return send(c, { t: "error", message: "That player doesn\u2019t exist." });
+      if (other.id === c.user.id) return send(c, { t: "error", message: "You can\u2019t message yourself." });
+      if (tooFast(c.user.id)) return send(c, { t: "error", message: "Slow down a little." });
+      const at = Date.now();
+      const res = await run("INSERT INTO dm_messages (from_id, to_id, body, created_at) VALUES (?, ?, ?, ?)", [c.user.id, other.id, text, at]);
+      const m: DmMessage = { id: Number(res.lastInsertRowid), from: c.user.username, to: other.username, text, at };
+      const me = c.user.id;
+      for (const x of clients) if (x.user && (x.user.id === me || x.user.id === other.id)) send(x, { t: "dm", m });
+    } else if (msg.t === "dm-open" || msg.t === "dm-read") {
+      if (!c.user) return;
+      const other = await findUser(msg.with);
+      if (!other) return send(c, { t: "error", message: "That player doesn\u2019t exist." });
+      await run("UPDATE dm_messages SET read_at = ? WHERE from_id = ? AND to_id = ? AND read_at IS NULL", [Date.now(), other.id, c.user.id]);
+      if (msg.t === "dm-open") send(c, { t: "dm-history", with: other.username, messages: await dmHistory(c.user, other) });
     } else if (msg.t === "delete") {
       if (!c.user?.isAdmin) return;
       const id = Number(msg.id);
@@ -111,9 +166,11 @@ export function attachChat(server: Server): void {
 
     let user: User | null = null;
     let past: ChatMessage[] = [];
+    let myThreads: DmThread[] = [];
     try {
       user = await getUserBySession(readCookie(req.headers.cookie, SESSION_COOKIE));
       past = await history();
+      if (user) myThreads = await threads(user.id);
     } catch (err) {
       console.error("Chat setup failed", err);
     }
@@ -146,6 +203,7 @@ export function attachChat(server: Server): void {
         me: user ? { username: user.username, isAdmin: user.isAdmin } : null,
         history: past,
         online: online(),
+        threads: myThreads,
       });
       broadcast({ t: "online", n: online() });
     });

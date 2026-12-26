@@ -5,7 +5,13 @@ import Link from "next/link";
 import type { LobbyUser, PublicUser } from "@/lib/online/protocol";
 import { countryName } from "@/lib/countries";
 import Avatar from "./Avatar";
-import Chat from "./Chat";
+import Chat, { DM_EVENT } from "./Chat";
+
+const pts = (u: { wins: number; losses: number }) => {
+  const p = u.wins - u.losses;
+  return `${p > 0 ? "+" : ""}${p} pts`;
+};
+const profileUrl = (name: string) => `/u/${encodeURIComponent(name)}`;
 
 type Status = "connecting" | "idle" | "queue" | "room" | "countdown" | "playing" | "over" | "closed";
 
@@ -46,6 +52,7 @@ export default function OnlineLobby(props: {
         <nav className="lobby-nav">
           <Link href="/">Home</Link>
           <Link href="/me">My page</Link>
+          <Link href="/ranking">Ranking</Link>
           <Link href="/news">News</Link>
           {props.isAdmin && <Link href="/admin">Admin</Link>}
           <button type="button" className="link" onClick={props.onSignOut}>Sign out</button>
@@ -55,7 +62,7 @@ export default function OnlineLobby(props: {
             <Avatar name={me.username} size={36} />
             <div>
               <b>{me.username}</b>
-              <small>{me.wins} W · {me.losses} L</small>
+              <small>{pts(me)} · {me.wins} W {me.losses} L</small>
             </div>
           </Link>
         )}
@@ -76,7 +83,7 @@ export default function OnlineLobby(props: {
                   <Avatar name={u.username} size={40} />
                   <div className="invite-text">
                     <b>{u.username}</b> challenged you!
-                    <small>{u.wins} W · {u.losses} L</small>
+                    <small>{pts(u)} · {u.wins} W {u.losses} L</small>
                   </div>
                   <div className="invite-actions">
                     <button className="btn btn-primary" onClick={() => props.onAccept(u.username)} disabled={!idle}>Play</button>
@@ -101,16 +108,25 @@ export default function OnlineLobby(props: {
           <ul className="player-list">
             {others.map(u => (
               <li key={u.username} className={u.status}>
-                <span className="pl-avatar">
+                <Link href={profileUrl(u.username)} className="pl-avatar" title={`${u.username}'s profile`}>
                   <Avatar name={u.username} size={42} />
                   <i className="presence" aria-hidden="true" />
-                </span>
+                </Link>
                 <div className="pl-info">
-                  <b>{u.username}</b>
+                  <Link href={profileUrl(u.username)} className="pl-name">{u.username}</Link>
                   <small>
-                    {u.country ? countryName(u.country) : "—"} · {u.wins} W {u.losses} L
+                    {u.country ? countryName(u.country) : "—"} · {pts(u)}
                   </small>
                 </div>
+                <button
+                  type="button"
+                  className="pl-dm"
+                  title={`Message ${u.username} privately`}
+                  aria-label={`Message ${u.username} privately`}
+                  onClick={() => window.dispatchEvent(new CustomEvent(DM_EVENT, { detail: u.username }))}
+                >
+                  💬
+                </button>
                 {u.status === "busy" ? (
                   <span className="pl-busy">In a game</span>
                 ) : outgoing?.username === u.username ? (

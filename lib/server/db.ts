@@ -50,6 +50,17 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS chat_user ON chat_messages(user_id);
 
+  CREATE TABLE IF NOT EXISTS dm_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_id    INTEGER NOT NULL,
+    to_id      INTEGER NOT NULL,
+    body       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    read_at    INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS dm_from ON dm_messages(from_id, to_id);
+  CREATE INDEX IF NOT EXISTS dm_to ON dm_messages(to_id, read_at);
+
   CREATE TABLE IF NOT EXISTS news (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     title      TEXT NOT NULL,

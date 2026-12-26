@@ -14,6 +14,7 @@ export default function SiteHeader({ user }: { user: User | null }) {
         <nav className="nav-links" aria-label="Main">
           <Link href="/#modes">Modes</Link>
           <Link href="/play" className="nav-chat">Online lobby</Link>
+          <Link href="/ranking" className="nav-chat">Ranking</Link>
           <Link href="/news" className="nav-chat">News</Link>
         </nav>
         <div className="nav-actions">

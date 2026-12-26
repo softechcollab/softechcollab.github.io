@@ -5,9 +5,13 @@ A falling-block puzzle game site built with Next.js, TypeScript and Node.js.
 - **First page** (`/`): welcome text, live numbers, and two games anyone can play straight away
   (they open full screen over the page): vs the bot (4 levels, stages get harder) and 2 players on one keyboard
 - **Online lobby** (`/play`, **account needed**): everyone online with their photo, **Challenge** a player
-  (they accept or decline), quick match, private room codes, and a live **chat** (messages are saved;
-  admins can delete them). WebSockets: `/ws` for play, `/chat-ws` for chat.
-- **My page** (`/me`, click your photo in the header): your record, change your profile photo,
+  (they accept or decline), quick match, private room codes, and a live **chat** with a **General** room
+  (saved; admins can delete messages) and **private messages (DM)** (💬 next to a player, or on their profile;
+  unread counts, history kept). WebSockets: `/ws` for play, `/chat-ws` for chat.
+- **Ranking** (`/ranking`): every player ordered by points from online matches: **win +1, loss −1**
+  (equal points: more wins first). Top 3 podium, your own rank card and your row highlighted.
+- **Profiles** (`/u/<name>`, click any name or photo): name, country, age, member since, rank, points, record.
+- **My page** (`/me`, click your photo in the header): your rank, points and record, change your profile photo,
   change your password (needs the current one; signs you out on other devices)
 - **News** (`/news`): list of news, click a title for the full story (`/news/<id>`). Admins write, edit and
   delete news in the **News** section of the admin page; publishing also shows a notice in the lobby chat.

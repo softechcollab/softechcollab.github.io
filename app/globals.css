@@ -525,3 +525,90 @@ a { color: inherit; }
 .chat-news a:hover { text-decoration: underline; }
 .chat-news button { background: none; border: 0; color: var(--muted); font-size: 1.2rem; cursor: pointer; line-height: 1; }
 @media (max-width: 860px) { .news-admin-grid { grid-template-columns: 1fr; } }
+
+/* ---------- chat tabs (General + DMs) ---------- */
+.chat-tabs { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; flex: none; }
+.chat-tabs button { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 160px; font: inherit; font-size: .85rem; font-weight: 700;
+  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.chat-tabs button:hover { color: var(--text); border-color: rgba(255,255,255,.3); }
+.chat-tabs button.on { background: var(--yellow); border-color: var(--yellow); color: #1a1a1a; }
+.chat-tabs .tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-tabs .badge { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--pink); color: #1a1a1a; font-size: .72rem; line-height: 18px; text-align: center; }
+.chat-tabs .tabs-hint { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+.dm-head { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: rgba(179,136,255,.08); font-size: .9rem; flex: none; }
+.dm-head a { color: var(--text); }
+.dm-head .muted { margin-left: auto; }
+.chat-name { font-weight: 700; font-size: .95rem; text-decoration: none; }
+.chat-name:hover { text-decoration: underline; }
+.chat-dm { margin-left: auto; background: none; border: 0; cursor: pointer; font-size: .9rem; opacity: 0; padding: 0 4px; }
+.chat-msg:hover .chat-dm, .chat-dm:focus-visible { opacity: 1; }
+.pl-name { font-weight: 700; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-name:hover { color: var(--yellow); }
+.pl-dm { flex: none; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: transparent; cursor: pointer; font-size: 1rem; }
+.pl-dm:hover { border-color: var(--yellow); background: rgba(255,207,92,.08); }
+
+/* ---------- ranking ---------- */
+.pos { color: #69f0ae; }
+.neg { color: var(--pink); }
+.rank-page { max-width: 960px; padding-top: 40px; padding-bottom: 72px; }
+.rank-rule { margin: -12px 0 24px; }
+.my-rank { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 18px 22px; margin-bottom: 28px; border-radius: 18px; text-decoration: none; color: var(--text);
+  background: linear-gradient(135deg, rgba(255,207,92,.16), rgba(179,136,255,.12)); border: 1px solid rgba(255,207,92,.45); }
+.my-rank.guest { display: block; color: var(--muted); }
+.my-rank.guest a { color: var(--yellow); }
+.my-rank small { display: block; color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+.my-rank-text b { font-size: 1.8rem; font-weight: 900; }
+.my-rank-text b .muted { font-size: 1rem; font-weight: 600; }
+.my-rank-stat b { font-size: 1.3rem; font-weight: 800; }
+.my-rank-go { margin-left: auto; color: var(--yellow); font-weight: 700; font-size: .9rem; }
+.rank-podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; align-items: end; gap: 14px; margin-bottom: 24px; }
+.rank-place { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 12px; border-radius: 18px; text-decoration: none; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); text-align: center; min-width: 0; transition: transform .2s; }
+.rank-place:hover { transform: translateY(-3px); }
+.rank-place b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-place.p1 { order: 2; padding-top: 30px; border-color: rgba(255,207,92,.55); background: linear-gradient(180deg, rgba(255,207,92,.14), var(--panel)); }
+.rank-place.p2 { order: 1; }
+.rank-place.p3 { order: 3; }
+.rank-medal { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; color: #1a1a1a; background: #c0c8d2; }
+.p1 .rank-medal { background: var(--yellow); box-shadow: 0 0 20px rgba(255,207,92,.5); }
+.p3 .rank-medal { background: #e0a06a; }
+.rank-place > span:last-child { font-weight: 800; }
+.table-wrap { overflow-x: auto; }
+.rank-table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.rank-table th, .rank-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rank-table th { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+.rank-table tr:last-child td { border-bottom: none; }
+.rank-table tr.me td { background: rgba(255,207,92,.1); }
+.rank-table tr.me td:first-child { box-shadow: inset 4px 0 0 var(--yellow); }
+.rank-n { font-weight: 800; color: var(--muted); width: 48px; }
+.rank-player { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; }
+.rank-player:hover span { text-decoration: underline; }
+.you-tag { padding: 1px 8px; border-radius: 999px; background: var(--yellow); color: #1a1a1a; font-size: .72rem; font-weight: 800; }
+#me { scroll-margin-top: 90px; }
+
+/* ---------- public profile ---------- */
+.profile-page { max-width: 640px; padding-top: 48px; padding-bottom: 72px; }
+.profile-card { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; padding: 36px 24px; border-radius: 24px; background: var(--panel); border: 1px solid var(--line); }
+.profile-card .avatar { border: 4px solid var(--yellow); box-shadow: 0 0 40px rgba(255,207,92,.25); }
+.profile-card h1 { margin: 0; font-size: 2rem; display: flex; align-items: center; gap: 10px; }
+.profile-facts { display: flex; gap: 28px; flex-wrap: wrap; justify-content: center; margin: 0; }
+.profile-facts dt { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+.profile-facts dd { margin: 2px 0 0; font-weight: 700; font-size: 1.1rem; }
+.profile-stats { justify-content: center; margin: 8px 0 0; }
+.profile-stats div { min-width: 100px; }
+.profile-card p { margin: 0; }
+.center-row { justify-content: center; }
+@media (max-width: 560px) {
+  .rank-podium { grid-template-columns: 1fr; }
+  .rank-place.p1, .rank-place.p2, .rank-place.p3 { order: 0; }
+  .my-rank-go { margin-left: 0; width: 100%; }
+}
+.plain { color: inherit; text-decoration: none; }
+
+/* phones: links move to a second row so the header never gets wider than the screen */
+@media (max-width: 560px) {
+  .nav { flex-wrap: wrap; height: auto; padding-top: 10px; padding-bottom: 8px; row-gap: 6px; }
+  .nav-actions { margin-left: auto; }
+  .nav-actions .btn-primary { display: none; }
+  .nav-links { order: 3; width: 100%; margin-right: 0; gap: 18px; overflow-x: auto; white-space: nowrap; font-size: .92rem; }
+}
